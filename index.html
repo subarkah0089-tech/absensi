@@ -77,24 +77,50 @@
     setInterval(updateClock, 1000);
     updateClock();
 
-    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false })
-      .then(stream => { video.srcObject = stream; })
-      .catch(() => {
-        tampilStatus('Kamera gagal diakses. Izinkan akses kamera di browser HP.', 'err');
-      });
+    // Fungsi kamera anti-layar hitam
+    async function mulaiKamera() {
+      try {
+        if (video.srcObject) {
+          video.srcObject.getTracks().forEach(track => track.stop());
+        }
 
+        let stream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+        } catch (e) {
+          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        }
+
+        video.srcObject = stream;
+        video.setAttribute('playsinline', true);
+        video.setAttribute('muted', true);
+        video.setAttribute('autoplay', true);
+        await video.play();
+      } catch (err) {
+        tampilStatus('Kamera gagal dibuka: izinkan akses kamera lalu refresh.', 'err');
+      }
+    }
+
+    mulaiKamera();
+
+    // Otomatis aktifkan kembali kamera saat kembali ke tab/browser
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && (!video.srcObject || video.paused)) {
+        mulaiKamera();
+      }
+    });
+
+    // Mengambil lokasi GPS & mengubahnya menjadi nama alamat
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         async pos => {
           const lat = pos.coords.latitude;
           const lon = pos.coords.longitude;
           try {
-            // Mengubah koordinat menjadi alamat menggunakan OpenStreetMap (Nominatim)
-            const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&accept-language=id`);
+            const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=18&accept-language=id`);
             const data = await res.json();
             const addr = data.address || {};
 
-            // Susun alamat singkat & rapi (Jalan/Desa, Kecamatan, Kota/Kabupaten)
             const bagian = [
               addr.road || addr.village || addr.suburb || addr.hamlet,
               addr.municipality || addr.city_district || addr.district,
@@ -105,7 +131,6 @@
             gpsInfo.className = 'gps-badge';
             gpsInfo.innerText = `📍 ${lokasiTeks}`;
           } catch (e) {
-            // Cadangan jika layanan alamat sedang lambat/gagal
             lokasiTeks = `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
             gpsInfo.className = 'gps-badge';
             gpsInfo.innerText = `📍 ${lokasiTeks}`;
@@ -135,52 +160,4 @@
       const btnPulang = document.getElementById('btnPulang');
       btnMasuk.disabled = true;
       btnPulang.disabled = true;
-      tampilStatus('Sedang mengunggah foto & menyimpan...', 'ok');
-
-      canvas.width = video.videoWidth || 640;
-      canvas.height = video.videoHeight || 480;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-
-      const now = new Date();
-      const tgl = now.toLocaleDateString('id-ID');
-      const jam = now.toTimeString().slice(0, 5);
-      const baris1 = `${nama} | ${tipe} | ${tgl} ${jam}`;
-      const baris2 = `Lokasi: ${lokasiTeks}`;
-
-      // Kotak watermark 2 baris agar alamat tidak terpotong di pinggir foto
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
-      ctx.fillRect(0, canvas.height - 64, canvas.width, 64);
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 15px sans-serif';
-      ctx.fillText(baris1, 12, canvas.height - 38);
-      ctx.font = '13px sans-serif';
-      ctx.fillText(baris2, 12, canvas.height - 15);
-
-      const fotoBase64 = canvas.toDataURL('image/jpeg', 0.75);
-
-      try {
-        const res = await fetch(API_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({
-            nama: nama,
-            tipe: tipe,
-            tanggal: tgl,
-            jam: jam,
-            lokasi: lokasiTeks,
-            foto: fotoBase64
-          })
-        });
-        const result = await res.json();
-        tampilStatus(result.status === 'ok' ? '✅ ' + result.pesan : '❌ ' + result.pesan, result.status === 'ok' ? 'ok' : 'err');
-      } catch (err) {
-        tampilStatus('❌ Gagal terhubung ke server: ' + err.message, 'err');
-      } finally {
-        btnMasuk.disabled = false;
-        btnPulang.disabled = false;
-      }
-    }
-  </script>
-</body>
-</html>
+      tampilStatus('Sedang mengunggah
