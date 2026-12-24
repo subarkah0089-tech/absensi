@@ -12,10 +12,8 @@
     .jam { text-align: center; font-size: 14px; color: #4b5563; margin-bottom: 14px; }
     label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; color: #374151; }
     select { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #d1d5db; font-size: 15px; margin-bottom: 14px; background: #fff; }
-    .cam-box { position: relative; width: 100%; border-radius: 12px; overflow: hidden; background: #000; margin-bottom: 12px; aspect-ratio: 3/4; }
+    .cam-box { position: relative; width: 100%; border-radius: 12px; overflow: hidden; background: #000; margin-bottom: 14px; aspect-ratio: 3/4; }
     video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
-    .gps-badge { font-size: 12px; color: #065f46; background: #d1fae5; padding: 8px 10px; border-radius: 8px; margin-bottom: 14px; text-align: center; line-height: 1.4; }
-    .gps-badge.loading { color: #92400e; background: #fef3c7; }
     .btn-group { display: flex; gap: 10px; }
     button { flex: 1; padding: 14px; border: none; border-radius: 10px; font-size: 15px; font-weight: 700; color: #fff; cursor: pointer; }
     .btn-masuk { background: #16a34a; }
@@ -49,8 +47,6 @@
       <canvas id="canvas" style="display:none;"></canvas>
     </div>
 
-    <div class="gps-badge loading" id="gpsInfo">📍 Mengambil lokasi...</div>
-
     <div class="btn-group">
       <button class="btn-masuk" id="btnMasuk" onclick="kirimAbsen('MASUK')">ABSEN MASUK</button>
       <button class="btn-pulang" id="btnPulang" onclick="kirimAbsen('PULANG')">ABSEN PULANG</button>
@@ -62,10 +58,8 @@
   <script>
     const API_URL = 'https://script.google.com/macros/s/AKfycbxYCZ1IYd8qeAbIWOfpJs1iZGcLGxHuqnv1jB9zBHyzCme_2npb9q7MM-RLK2pdYABu/exec';
 
-    let lokasiTeks = 'Lokasi tidak tersedia';
     const video = document.getElementById('video');
     const canvas = document.getElementById('canvas');
-    const gpsInfo = document.getElementById('gpsInfo');
     const statusBox = document.getElementById('status');
 
     function updateClock() {
@@ -110,39 +104,6 @@
       }
     });
 
-    // Mengambil lokasi GPS & mengubahnya menjadi nama alamat
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        async pos => {
-          const lat = pos.coords.latitude;
-          const lon = pos.coords.longitude;
-          try {
-            const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=18&accept-language=id`);
-            const data = await res.json();
-            const addr = data.address || {};
-
-            const bagian = [
-              addr.road || addr.village || addr.suburb || addr.hamlet,
-              addr.municipality || addr.city_district || addr.district,
-              addr.city || addr.town || addr.county
-            ].filter(Boolean);
-
-            lokasiTeks = bagian.length > 0 ? bagian.join(', ') : (data.display_name || `${lat.toFixed(6)}, ${lon.toFixed(6)}`);
-            gpsInfo.className = 'gps-badge';
-            gpsInfo.innerText = `📍 ${lokasiTeks}`;
-          } catch (e) {
-            lokasiTeks = `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
-            gpsInfo.className = 'gps-badge';
-            gpsInfo.innerText = `📍 ${lokasiTeks}`;
-          }
-        },
-        () => {
-          gpsInfo.innerText = '⚠️ GPS gagal. Pastikan lokasi HP aktif.';
-        },
-        { enableHighAccuracy: true, timeout: 10000 }
-      );
-    }
-
     function tampilStatus(msg, tipe) {
       statusBox.style.display = 'block';
       statusBox.className = tipe;
@@ -160,4 +121,48 @@
       const btnPulang = document.getElementById('btnPulang');
       btnMasuk.disabled = true;
       btnPulang.disabled = true;
-      tampilStatus('Sedang mengunggah
+      tampilStatus('Sedang mengunggah foto & menyimpan...', 'ok');
+
+      canvas.width = video.videoWidth || 640;
+      canvas.height = video.videoHeight || 480;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      const now = new Date();
+      const tgl = now.toLocaleDateString('id-ID');
+      const jam = now.toTimeString().slice(0, 5);
+      const teksWatermark = `${nama} | ${tipe} | ${tgl} ${jam}`;
+
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
+      ctx.fillRect(0, canvas.height - 46, canvas.width, 46);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 16px sans-serif';
+      ctx.fillText(teksWatermark, 12, canvas.height - 17);
+
+      const fotoBase64 = canvas.toDataURL('image/jpeg', 0.75);
+
+      try {
+        const res = await fetch(API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            nama: nama,
+            tipe: tipe,
+            tanggal: tgl,
+            jam: jam,
+            lokasi: '-',
+            foto: fotoBase64
+          })
+        });
+        const result = await res.json();
+        tampilStatus(result.status === 'ok' ? '✅ ' + result.pesan : '❌ ' + result.pesan, result.status === 'ok' ? 'ok' : 'err');
+      } catch (err) {
+        tampilStatus('❌ Gagal terhubung ke server: ' + err.message, 'err');
+      } finally {
+        btnMasuk.disabled = false;
+        btnPulang.disabled = false;
+      }
+    }
+  </script>
+</body>
+</html>
